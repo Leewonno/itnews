@@ -29,8 +29,8 @@ jobs:
     timeout-minutes: 15
     env:
       STATE_BRANCH: bot-state
-      STATE_DIR: ${{ runner.temp }}/state
-      DAILY_DIR: ${{ runner.temp }}/daily
+      # STATE_DIR / DAILY_DIR 는 runner 컨텍스트를 job env 에서 쓸 수 없어서
+      # "Prepare worktrees" 스텝에서 $RUNNER_TEMP 기준으로 설정한다.
       BASE_BRANCH: ${{ github.ref_name }}  # schedule 실행이면 기본 브랜치(main)
       GH_TOKEN: ${{ github.token }}
 
@@ -54,8 +54,14 @@ jobs:
 
           DAY=$(TZ=Asia/Seoul date +%F)
           BRANCH="news/$DAY"
-          echo "DAY=$DAY" >> "$GITHUB_ENV"
-          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          STATE_DIR="$RUNNER_TEMP/state"
+          DAILY_DIR="$RUNNER_TEMP/daily"
+          {
+            echo "DAY=$DAY"
+            echo "BRANCH=$BRANCH"
+            echo "STATE_DIR=$STATE_DIR"
+            echo "DAILY_DIR=$DAILY_DIR"
+          } >> "$GITHUB_ENV"
 
           # seen.json 보관용 브랜치. 없으면 빈 orphan 브랜치로 만든다.
           if git show-ref --verify --quiet "refs/remotes/origin/$STATE_BRANCH"; then
