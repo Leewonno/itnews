@@ -7,7 +7,7 @@ news/YYYY/MM/YYYY-MM-DD.md 에 저장한다.
 
     python collect.py            # 수집 + 저장 (./news, ./seen.json)
     python collect.py --dry-run  # 저장하지 않고 결과만 출력
-    python collect.py --news-dir DIR --seen FILE   # GitHub Actions 에서 사용
+    python collect.py --news-dir DIR --seen FILE --added-file FILE   # GitHub Actions 에서 사용
 """
 from __future__ import annotations
 
@@ -547,10 +547,19 @@ def render_md(day: date, rows: dict[str, list[Row]], footers: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
+def render_added(added_rows: dict[str, list[Row]]) -> str:
+    """이번 실행에서 추가된 행만 섹션별 표로 (PR 코멘트용)."""
+    out = []
+    for cat, title in SECTIONS:
+        if added_rows.get(cat):
+            out += [f"### {title}", _TABLE_HEAD, *(r.line for r in added_rows[cat]), ""]
+    return "\n".join(out)
+
+
 def write_news(
     items: list[Item], now: datetime, ok: int, total: int, failures: list[str], news_dir: Path = NEWS_DIR
-) -> tuple[Path, int]:
-    """오늘(KST) md 에 새 글을 추가한다. (파일 경로, 실제로 추가된 행 수)"""
+) -> tuple[Path, dict[str, list[Row]]]:
+    """오늘(KST) md 에 새 글을 추가한다. (파일 경로, 카테고리별로 실제 추가된 행)"""
     day = now.date()
     path = news_dir / f"{day:%Y}" / f"{day:%m}" / f"{day.isoformat()}.md"
     rows, footers = parse_md(path.read_text(encoding="utf-8")) if path.exists() else ({c: [] for c, _ in SECTIONS}, [])
@@ -560,7 +569,7 @@ def write_news(
     new_by_cat: dict[str, list[Item]] = {cat: [] for cat, _ in SECTIONS}
     for it in items:
         new_by_cat.setdefault(it.category, []).append(it)
-    added = 0
+    added_rows: dict[str, list[Row]] = {}
     for cat, new_items in new_by_cat.items():
         new_items.sort(key=lambda it: it.published or now, reverse=True)
         new_rows = []
@@ -570,12 +579,13 @@ def write_news(
                 continue
             existing_urls.add(row.url)
             new_rows.append(row)
-        added += len(new_rows)
+        if new_rows:
+            added_rows[cat] = sorted(new_rows, key=lambda r: r.day, reverse=True)
         # 새 행을 앞에 두고 날짜로 안정 정렬 → 같은 날짜면 새 글이 위
         rows[cat] = sorted(new_rows + rows.get(cat, []), key=lambda r: r.day, reverse=True)
 
-    if added == 0:
-        return path, 0
+    if not added_rows:
+        return path, {}
 
     footer = f"{_FOOTER_PREFIX} {now:%H:%M} KST · 소스 {total}개 중 {ok}개 성공"
     if failures:
@@ -584,7 +594,7 @@ def write_news(
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_md(day, rows, footers), encoding="utf-8")
-    return path, added
+    return path, added_rows
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="md·seen.json 을 쓰지 않고 결과만 출력")
     parser.add_argument("--news-dir", type=Path, default=NEWS_DIR, help="md 를 저장할 news 디렉터리 (기본: ./news)")
     parser.add_argument("--seen", type=Path, default=SEEN_FILE, help="seen.json 경로 (기본: ./seen.json)")
+    parser.add_argument("--added-file", type=Path, help="이번 실행에서 추가된 글 목록(md)을 저장할 경로 (PR 코멘트용)")
     args = parser.parse_args(argv)
 
     cfg, clf = load_config()
@@ -625,9 +636,12 @@ def main(argv: list[str] | None = None) -> int:
 
     added = 0
     if new_items:
-        path, added = write_news(new_items, now, ok, total, failures, args.news_dir)
+        path, added_rows = write_news(new_items, now, ok, total, failures, args.news_dir)
+        added = sum(len(rs) for rs in added_rows.values())
         if added:
             print(f"저장: {path} (+{added}건)")
+            if args.added_file:
+                args.added_file.write_text(render_added(added_rows), encoding="utf-8")
         for it in new_items:
             seen.add(it.norm_url, now.date())
     else:

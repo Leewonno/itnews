@@ -83,7 +83,11 @@ jobs:
       - name: Collect news
         id: collect
         # 코드는 기본 브랜치 것을 쓰고, md 는 오늘 브랜치에, seen.json 은 bot-state 에 쓴다.
-        run: python collect.py --news-dir "$DAILY_DIR/news" --seen "$STATE_DIR/seen.json"
+        run: >-
+          python collect.py
+          --news-dir "$DAILY_DIR/news"
+          --seen "$STATE_DIR/seen.json"
+          --added-file "$RUNNER_TEMP/added.md"
 
       - name: Commit and open / update PR
         if: steps.collect.outputs.added != '0'
@@ -105,13 +109,31 @@ jobs:
           NOTE="$RUN_TIME KST 실행 · 새 글 ${ADDED}건 · 소스 $SOURCES_OK 성공"
           [ -n "$FAILURES" ] && NOTE="$NOTE · 수집 실패: $FAILURES"
 
+          # PR 설명 = 안내 + 오늘 md 전체 목록 (맨 위 "# 제목" 줄은 PR 제목과 겹치므로 제외)
+          BODY_FILE="$RUNNER_TEMP/pr_body.md"
+          {
+            echo "$DAY 개발 소식 자동 수집 결과입니다. 확인 후 머지해 주세요."
+            echo
+            echo "- 파일: \`$MD_PATH\`"
+            echo "- 같은 날 다음 실행에서 새 글이 생기면 이 PR 에 커밋이 추가되고, 아래 목록도 갱신됩니다."
+            echo
+            sed '1{/^# /d;}' "$DAILY_DIR/$MD_PATH"
+          } > "$BODY_FILE"
+
           PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$PR" ]; then
-            gh pr create --base "$BASE_BRANCH" --head "$BRANCH" \
-              --title "news: $DAY" \
-              --body "$(printf '%s 개발 소식 자동 수집 결과입니다. 확인 후 머지해 주세요.\n\n- 파일: `%s`\n- %s\n\n같은 날 다음 실행에서 새 글이 생기면 이 PR 에 커밋이 추가됩니다.' "$DAY" "$MD_PATH" "$NOTE")"
+            gh pr create --base "$BASE_BRANCH" --head "$BRANCH" --title "news: $DAY" --body-file "$BODY_FILE"
           else
-            gh pr comment "$PR" --body "🔄 $NOTE"
+            # 설명을 최신 전체 목록으로 갱신 (gh pr edit 대신 REST API 사용)
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -F "body=@$BODY_FILE" --silent
+            # 이번 실행에서 추가된 글만 코멘트로
+            COMMENT_FILE="$RUNNER_TEMP/pr_comment.md"
+            {
+              echo "🔄 $NOTE"
+              echo
+              cat "$RUNNER_TEMP/added.md"
+            } > "$COMMENT_FILE"
+            gh pr comment "$PR" --body-file "$COMMENT_FILE"
           fi
 
       - name: Save seen.json to bot-state
