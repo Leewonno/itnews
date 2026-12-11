@@ -1,15 +1,19 @@
 name: daily-news
 
-# 매일 KST 08:30 / 09:00 에 개발 소식을 수집해서 날짜별 PR(news/YYYY-MM-DD → main)로 올린다.
+# 매일 개발 소식을 수집해서 날짜별 PR(news/YYYY-MM-DD → main)로 올린다.
 # - 같은 날 두 번째 실행은 같은 브랜치에 커밋을 추가하고 PR 에 코멘트를 단다.
 # - 중복 판정용 seen.json 은 bot-state 브랜치에 봇이 직접 푸시한다 (main 에는 들어가지 않음).
 #   → PR 머지가 늦어져도 같은 글을 다시 수집하지 않고, 날짜별 PR 끼리 충돌하지 않는다.
+#
+# 실행 시각: GitHub schedule 은 지연이 커서, 외부 cron-job.org 가 KST 08:30 / 09:00 에
+#   GitHub API 로 workflow_dispatch 를 호출한다 (설정 방법은 README 참고).
+#   아래 schedule 은 cron-job.org 호출이 모두 실패한 날을 위한 안전망이다.
+#   이미 수집한 글은 건너뛰므로 여러 번 실행돼도 중복이 생기지 않는다.
 
 on:
+  workflow_dispatch:      # cron-job.org(KST 08:30, 09:00) 및 수동 실행
   schedule:
-    - cron: "30 23 * * *" # KST 08:30
-    - cron: "0 0 * * *"   # KST 09:00 (첫 실행이 늦어지거나 빠질 때를 대비한 보험)
-  workflow_dispatch:
+    - cron: "0 1 * * *"   # KST 10:00 안전망 (GitHub 사정으로 늦어질 수 있음)
 
 permissions:
   contents: write       # 브랜치 푸시
