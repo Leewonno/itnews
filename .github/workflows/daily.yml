@@ -1,0 +1,114 @@
+name: daily-news
+
+# 매일 KST 08:30 / 09:00 에 개발 소식을 수집해서 날짜별 PR(news/YYYY-MM-DD → main)로 올린다.
+# - 같은 날 두 번째 실행은 같은 브랜치에 커밋을 추가하고 PR 에 코멘트를 단다.
+# - 중복 판정용 seen.json 은 bot-state 브랜치에 봇이 직접 푸시한다 (main 에는 들어가지 않음).
+#   → PR 머지가 늦어져도 같은 글을 다시 수집하지 않고, 날짜별 PR 끼리 충돌하지 않는다.
+
+on:
+  schedule:
+    - cron: "30 23 * * *" # KST 08:30
+    - cron: "0 0 * * *"   # KST 09:00 (첫 실행이 늦어지거나 빠질 때를 대비한 보험)
+  workflow_dispatch:
+
+permissions:
+  contents: write       # 브랜치 푸시
+  pull-requests: write  # PR 생성/코멘트
+
+concurrency:
+  group: daily-news
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STATE_BRANCH: bot-state
+      STATE_DIR: ${{ runner.temp }}/state
+      DAILY_DIR: ${{ runner.temp }}/daily
+      BASE_BRANCH: ${{ github.ref_name }}  # schedule 실행이면 기본 브랜치(main)
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # bot-state, news/* 브랜치도 가져오기
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Prepare worktrees (bot-state, news/<date>)
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          DAY=$(TZ=Asia/Seoul date +%F)
+          BRANCH="news/$DAY"
+          echo "DAY=$DAY" >> "$GITHUB_ENV"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+
+          # seen.json 보관용 브랜치. 없으면 빈 orphan 브랜치로 만든다.
+          if git show-ref --verify --quiet "refs/remotes/origin/$STATE_BRANCH"; then
+            git worktree add -B "$STATE_BRANCH" "$STATE_DIR" "origin/$STATE_BRANCH"
+          else
+            git worktree add --detach "$STATE_DIR"
+            git -C "$STATE_DIR" checkout --orphan "$STATE_BRANCH"
+            git -C "$STATE_DIR" rm -rf --quiet .
+          fi
+          [ -f "$STATE_DIR/seen.json" ] || echo '{}' > "$STATE_DIR/seen.json"
+
+          # 오늘 브랜치. 이미 있으면(08:30 실행분) 이어서 쓰고, 없으면 기본 브랜치에서 만든다.
+          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+            git worktree add -B "$BRANCH" "$DAILY_DIR" "origin/$BRANCH"
+          else
+            git worktree add -b "$BRANCH" "$DAILY_DIR" HEAD
+          fi
+
+      - name: Collect news
+        id: collect
+        # 코드는 기본 브랜치 것을 쓰고, md 는 오늘 브랜치에, seen.json 은 bot-state 에 쓴다.
+        run: python collect.py --news-dir "$DAILY_DIR/news" --seen "$STATE_DIR/seen.json"
+
+      - name: Commit and open / update PR
+        if: steps.collect.outputs.added != '0'
+        env:
+          ADDED: ${{ steps.collect.outputs.added }}
+          RUN_TIME: ${{ steps.collect.outputs.run_time }}
+          SOURCES_OK: ${{ steps.collect.outputs.sources_ok }}
+          FAILURES: ${{ steps.collect.outputs.failures }}
+        run: |
+          git -C "$DAILY_DIR" add news
+          if git -C "$DAILY_DIR" diff --cached --quiet; then
+            echo "md 변경 없음"; exit 0
+          fi
+          git -C "$DAILY_DIR" commit -m "news: $DAY"
+          # 인증 정보는 메인 체크아웃 기준으로 설정되므로 push 는 메인 디렉터리에서 한다.
+          git push origin "$BRANCH"
+
+          MD_PATH="news/${DAY:0:4}/${DAY:5:2}/$DAY.md"
+          NOTE="$RUN_TIME KST 실행 · 새 글 ${ADDED}건 · 소스 $SOURCES_OK 성공"
+          [ -n "$FAILURES" ] && NOTE="$NOTE · 수집 실패: $FAILURES"
+
+          PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$PR" ]; then
+            gh pr create --base "$BASE_BRANCH" --head "$BRANCH" \
+              --title "news: $DAY" \
+              --body "$(printf '%s 개발 소식 자동 수집 결과입니다. 확인 후 머지해 주세요.\n\n- 파일: `%s`\n- %s\n\n같은 날 다음 실행에서 새 글이 생기면 이 PR 에 커밋이 추가됩니다.' "$DAY" "$MD_PATH" "$NOTE")"
+          else
+            gh pr comment "$PR" --body "🔄 $NOTE"
+          fi
+
+      - name: Save seen.json to bot-state
+        run: |
+          git -C "$STATE_DIR" add -f seen.json
+          if [ -z "$(git -C "$STATE_DIR" status --porcelain)" ]; then
+            echo "seen.json 변경 없음"; exit 0
+          fi
+          git -C "$STATE_DIR" commit -m "state: $DAY $(TZ=Asia/Seoul date +%H:%M) KST"
+          git push origin "$STATE_BRANCH"

@@ -1,0 +1,66 @@
+# 분류용 키워드 (대소문자 무시)
+#
+# - 제목과 태그/카테고리(있으면)만 보고 판정한다.
+# - 여러 카테고리에 걸리면 priority 순서로 먼저 일치한 하나에만 넣는다.
+# - 영문 키워드는 단어 단위로 매칭한다 (예: "go"는 "google"에 걸리지 않음, "ai"는 "AI가"에 걸림).
+# - 한글 키워드는 부분 문자열로 매칭한다 (예: "서버"는 "서버리스"에도 걸림).
+# - Hacker News 검색에는 아래 키워드 중 영문 키워드가 쓰인다.
+
+priority: [ai, backend, frontend]
+
+categories:
+  ai:
+    - ai
+    - llm
+    - gpt
+    - openai
+    - claude
+    - anthropic
+    - gemini
+    - agent
+    - agents
+    - rag
+    - mcp
+    - 머신러닝
+    - 인공지능
+    - 에이전트
+    - 딥러닝
+
+  backend:
+    - spring
+    - node
+    - node.js
+    - nestjs
+    - go
+    - golang
+    - kotlin
+    - java
+    - rust
+    - database
+    - postgres
+    - postgresql
+    - mysql
+    - redis
+    - kafka
+    - kubernetes
+    - k8s
+    - docker
+    - msa
+    - 서버
+    - 백엔드
+    - 인프라
+    - 데이터베이스
+
+  frontend:
+    - react
+    - next.js
+    - vue
+    - svelte
+    - typescript
+    - javascript
+    - css
+    - html
+    - frontend
+    - 프론트엔드
+    - 웹 성능
+    - 디자인 시스템

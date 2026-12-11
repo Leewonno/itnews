@@ -1,0 +1,67 @@
+# dev-news-bot 수집 소스 설정
+#
+# type: rss | hn_algolia | devto
+# max_items: 소스당 최대 수집 개수 (없으면 settings.default_max_items)
+# keep_unmatched: true 이면 keywords.yaml 키워드가 하나도 안 맞아도 "기타" 섹션에 남긴다.
+#                 (기본 false → 키워드가 안 맞는 글은 제외)
+
+settings:
+  user_agent: "dev-news-bot/1.0 (+https://github.com/Leewonno/itnews)"
+  timeout: 20            # 초
+  default_max_items: 10
+  max_age_days: 7        # 날짜가 있는 글 중 이보다 오래된 글은 제외 (첫 실행 때 과거 글 방지)
+
+sources:
+  - name: GeekNews
+    type: rss
+    url: https://news.hada.io/rss/news
+
+  - name: Hacker News
+    type: hn_algolia
+    url: https://hn.algolia.com/api/v1/search_by_date
+    # 검색 키워드는 keywords.yaml 의 영문 키워드를 사용
+    min_points: 100
+    within_hours: 48
+    hits_per_keyword: 20
+
+  - name: DEV.to
+    type: devto
+    url: https://dev.to/api/articles
+    top_days: 1            # ?top=1 → 최근 1일 인기 글
+    min_reactions: 20      # public_reactions_count 기준
+    per_page: 30
+    request_delay: 1.0     # 태그 요청 사이 대기(초). 연속 요청 시 429 방지
+    tags:
+      - frontend
+      - backend
+      - ai
+      - react
+      - webdev
+      - javascript
+      - typescript
+      - llm
+
+  - name: 토스 테크
+    type: rss
+    url: https://toss.tech/rss.xml
+    keep_unmatched: true
+
+  - name: 카카오 테크
+    type: rss
+    url: https://tech.kakao.com/feed/
+    keep_unmatched: true
+
+  - name: 네이버 D2
+    type: rss
+    url: https://d2.naver.com/d2.atom
+    keep_unmatched: true
+
+  - name: velog
+    type: rss
+    url: https://v2.velog.io/rss/
+    max_items: 5
+    per_author: 1          # 같은 작성자당 최대 1개
+
+  - name: 요즘IT
+    type: rss
+    url: https://yozm.wishket.com/magazine/feed/
