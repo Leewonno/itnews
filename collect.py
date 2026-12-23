@@ -107,13 +107,24 @@ def parse_iso(value: str | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def request_timeout(settings: dict) -> tuple[float, float]:
+    """(접속, 읽기) 타임아웃.
+
+    접속 타임아웃은 IP 하나당 적용된다. tech.kakao.com 처럼 IP 가 여럿인 호스트가
+    응답하지 않으면 IP 수만큼 곱해지므로, 읽기 타임아웃과 따로 짧게 잡는다.
+    """
+    return float(settings["connect_timeout"]), float(settings["timeout"])
+
+
 def make_session(settings: dict) -> requests.Session:
     s = requests.Session()
     s.headers["User-Agent"] = settings["user_agent"]
     return s
 
 
-def http_get(session: requests.Session, url: str, timeout: int, retries: int = 1, **kwargs) -> requests.Response:
+def http_get(
+    session: requests.Session, url: str, timeout: float | tuple[float, float], retries: int = 1, **kwargs
+) -> requests.Response:
     """GET + 상태 코드 검사. 429/5xx 는 retries 만큼 잠깐 기다렸다 재시도."""
     for attempt in range(retries + 1):
         try:
@@ -230,7 +241,7 @@ Fetcher = Callable[[dict, dict, requests.Session, Classifier], list[Item]]
 
 
 def fetch_rss(src: dict, settings: dict, session: requests.Session, clf: Classifier) -> list[Item]:
-    resp = http_get(session, src["url"], settings["timeout"])
+    resp = http_get(session, src["url"], request_timeout(settings), retries=int(src.get("retries", 1)))
     feed = feedparser.parse(
         io.BytesIO(resp.content),
         response_headers={
@@ -275,7 +286,7 @@ def fetch_hn_algolia(src: dict, settings: dict, session: requests.Session, clf: 
             "hitsPerPage": src.get("hits_per_keyword", 20),
         }
         try:
-            data = http_get(session, src["url"], settings["timeout"], params=params).json()
+            data = http_get(session, src["url"], request_timeout(settings), params=params).json()
         except (SourceError, ValueError) as e:
             errors.append(f"{kw}: {e}")
             continue
@@ -310,7 +321,7 @@ def fetch_devto(src: dict, settings: dict, session: requests.Session, clf: Class
             time.sleep(delay)
         params = {"tag": tag, "top": src.get("top_days", 1), "per_page": src.get("per_page", 30)}
         try:
-            data = http_get(session, src["url"], settings["timeout"], retries=2, params=params).json()
+            data = http_get(session, src["url"], request_timeout(settings), retries=2, params=params).json()
         except (SourceError, ValueError) as e:
             errors.append(f"{tag}: {e}")
             continue
@@ -359,7 +370,13 @@ def load_yaml(path: Path) -> dict:
 
 def load_config() -> tuple[dict, Classifier]:
     cfg = load_yaml(SOURCES_FILE)
-    settings = {"user_agent": "dev-news-bot/1.0", "timeout": 20, "default_max_items": 10, "max_age_days": 7}
+    settings = {
+        "user_agent": "dev-news-bot/1.0",
+        "timeout": 20,
+        "connect_timeout": 6,
+        "default_max_items": 10,
+        "max_age_days": 7,
+    }
     settings.update(cfg.get("settings") or {})
     cfg["settings"] = settings
     cfg.setdefault("sources", [])

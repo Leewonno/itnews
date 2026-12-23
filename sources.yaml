@@ -1,13 +1,15 @@
 # dev-news-bot 수집 소스 설정
 #
 # type: rss | hn_algolia | devto
+# retries: 접속 실패·429·5xx 때 재시도 횟수 (rss 만 해당, 기본 1)
 # max_items: 소스당 최대 수집 개수 (없으면 settings.default_max_items)
 # keep_unmatched: true 이면 keywords.yaml 키워드가 하나도 안 맞아도 "기타" 섹션에 남긴다.
 #                 (기본 false → 키워드가 안 맞는 글은 제외)
 
 settings:
   user_agent: "dev-news-bot/1.0 (+https://github.com/Leewonno/itnews)"
-  timeout: 20            # 초
+  timeout: 20            # 읽기 타임아웃(초)
+  connect_timeout: 6     # 접속 타임아웃(초). IP 하나당 적용되므로 IP 가 여럿인 호스트는 그만큼 길어진다
   default_max_items: 10
   max_age_days: 7        # 날짜가 있는 글 중 이보다 오래된 글은 제외 (첫 실행 때 과거 글 방지)
 
@@ -48,8 +50,9 @@ sources:
 
   - name: 카카오 테크
     type: rss
-    url: https://tech.kakao.com/feed/
+    url: https://tech.kakao.com/feed   # /feed/ 는 /feed 로 301 리다이렉트된다
     keep_unmatched: true
+    retries: 2             # GitHub runner 에서 가끔 접속 타임아웃이 난다 (IP 3개)
 
   - name: 네이버 D2
     type: rss
@@ -58,7 +61,7 @@ sources:
 
   - name: velog
     type: rss
-    url: https://v2.velog.io/rss/
+    url: https://v3.velog.io/rss/   # v2.velog.io 는 2026-12-21 무렵 127.0.0.1 로 바뀌어 접속 불가
     max_items: 5
     per_author: 1          # 같은 작성자당 최대 1개
 
