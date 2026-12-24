@@ -353,10 +353,61 @@ def fetch_devto(src: dict, settings: dict, session: requests.Session, clf: Class
     return sorted(items, key=lambda it: it.score or 0, reverse=True)
 
 
+_VELOG_TRENDING_QUERY = """
+query Trending($input: TrendingPostsInput!) {
+  trendingPosts(input: $input) { title url_slug released_at likes tags user { username } }
+}
+"""
+
+
+def fetch_velog_graphql(src: dict, settings: dict, session: requests.Session, clf: Classifier) -> list[Item]:
+    """velog 트렌딩 글 (GraphQL). 최신 글 RSS 보다 스팸이 적다. 트렌딩 순서를 유지한다."""
+    payload = {
+        "query": _VELOG_TRENDING_QUERY,
+        "variables": {
+            "input": {"limit": int(src.get("limit", 20)), "offset": 0, "timeframe": src.get("timeframe", "day")}
+        },
+    }
+    try:
+        resp = session.post(src["url"], json=payload, timeout=request_timeout(settings))
+    except requests.RequestException as e:
+        raise SourceError(f"HTTP 요청 실패: {e}") from e
+    if resp.status_code != 200:
+        raise SourceError(f"HTTP {resp.status_code}: {src['url']}")
+    try:
+        data = resp.json()
+    except ValueError as e:
+        raise SourceError("JSON 이 아닌 응답") from e
+    if data.get("errors"):
+        raise SourceError(f"GraphQL 오류: {data['errors'][0].get('message', data['errors'])}")
+    posts = ((data.get("data") or {}).get("trendingPosts")) or []
+    if not posts:
+        raise SourceError("trendingPosts 가 비어 있음 (API 변경 가능성)")
+
+    items: list[Item] = []
+    for p in posts:
+        username = (p.get("user") or {}).get("username") or ""
+        slug = p.get("url_slug") or ""
+        title = clean_title(p.get("title"))
+        if not (username and slug and title):
+            continue
+        items.append(Item(
+            source=src["name"],
+            title=title,
+            url=f"https://velog.io/@{username}/{quote(slug, safe='')}",
+            published=parse_iso(p.get("released_at")),
+            tags=[t for t in (p.get("tags") or []) if t],
+            author=username,
+            score=p.get("likes"),
+        ))
+    return items
+
+
 FETCHERS: dict[str, Fetcher] = {
     "rss": fetch_rss,
     "hn_algolia": fetch_hn_algolia,
     "devto": fetch_devto,
+    "velog_graphql": fetch_velog_graphql,
 }
 
 

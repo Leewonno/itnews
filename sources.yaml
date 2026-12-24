@@ -1,6 +1,6 @@
 # dev-news-bot 수집 소스 설정
 #
-# type: rss | hn_algolia | devto
+# type: rss | hn_algolia | devto | velog_graphql
 # retries: 접속 실패·429·5xx 때 재시도 횟수 (rss 만 해당, 기본 1)
 # max_items: 소스당 최대 수집 개수 (없으면 settings.default_max_items)
 # keep_unmatched: true 이면 keywords.yaml 키워드가 하나도 안 맞아도 "기타" 섹션에 남긴다.
@@ -60,8 +60,12 @@ sources:
     keep_unmatched: true
 
   - name: velog
-    type: rss
-    url: https://v3.velog.io/rss/   # v2.velog.io 는 2026-12-21 무렵 127.0.0.1 로 바뀌어 접속 불가
+    # 트렌딩 글 (GraphQL). RSS(v3.velog.io/rss/)는 최신 글이라 스팸이 많고,
+    # GitHub runner 에서 403 이 난다. v2.velog.io 는 2026-12-21 무렵 127.0.0.1 로 바뀌어 접속 불가.
+    type: velog_graphql
+    url: https://v3.velog.io/graphql
+    timeframe: day         # day | week
+    limit: 20
     max_items: 5
     per_author: 1          # 같은 작성자당 최대 1개
 
